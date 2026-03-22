@@ -728,7 +728,7 @@ async def ip_roundtiro(dut):
 
 @cocotb.test()
 async def jump_unpaged(dut):
-    dut._log.info(f"Testing Instruction Pointer Wraparound")
+    dut._log.info(f"Testing Unpaged Jumps")
 
     # Set the clock period to 10 us (100 KHz)
     clock = Clock(dut.clk, 10, unit="us")
@@ -842,6 +842,107 @@ async def jump_unpaged(dut):
                     dut.ui_in.value = 0b0110_0111
                     await step()
                     expected_ip = (expected_ip + 1) % 256
+
+
+
+    finally:
+        await step()
+
+@cocotb.test()
+async def jump_paged(dut):
+    dut._log.info(f"Testing Unpaged Jumps")
+
+    # Set the clock period to 10 us (100 KHz)
+    clock = Clock(dut.clk, 10, unit="us")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset CPU")
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+
+    expected_ip = 0
+
+    dut._log.info("Start of test")
+    # We will load the acc value from virtmem
+
+    async def step(num = 1,d = dut):
+        await ClockCycles(d.clk, num)
+        await ReadWrite()
+        assert dut.uio_oe.value == 0b1111_1111
+
+    try:
+        # set flags to 11
+        # jump paged to reg7 reg7
+        # set flags to 00
+        # don't jum paged to reg7 reg7
+        # acc0 += 1
+        # set flags to 00
+        # move acc0 to reg7
+        for i in range(256*2):
+
+            # DCD 1111
+            assert dut.uo_out.value == 0b0000_0010 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0100_1111
+            await step()
+            expected_ip = (expected_ip + 1) % 256     
+
+            # jmp 1 reg7            
+            assert dut.uo_out.value == 0b0000_1110 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0110_1111
+            await step()
+            expected_ip = i  % 256    
+
+            assert dut.uo_out.value == 0b1000_1111
+            assert dut.uio_out.value == 0b1111_1111
+            await step()
+
+            assert dut.uo_out.value == 0b1010_1111
+            assert dut.uio_out.value == expected_ip
+            await step()
+
+            # DCD 0000
+            assert dut.uo_out.value == 0b0000_1110 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0100_0000
+            await step()
+            expected_ip = (expected_ip + 1) % 256
+
+            # jmp 1 reg7            
+            assert dut.uo_out.value == 0b0000_0010 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0110_1111
+            await step()
+            expected_ip = (expected_ip + 1) % 256
+
+            # addi 0 0001   
+            assert dut.uo_out.value == 0b0000_0010 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0000_0001
+            await step()
+            expected_ip = (expected_ip + 1) % 256    
+
+            # DCD 0000
+            #assert dut.uo_out.value == 0b0000_1110 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b0100_0000
+            await step()
+            expected_ip = (expected_ip + 1) % 256 
+
+            # str 0 7 
+            assert dut.uo_out.value == 0b0000_0010 
+            assert dut.uio_out.value == expected_ip
+            dut.ui_in.value = 0b1001_0111
+            await step()
+            expected_ip = (expected_ip + 1) % 256              
+               
+            
 
 
 

@@ -152,7 +152,7 @@ module tt_um_TscherterJunior_top (
               Ldm_opc : state_d = Load_state;
               Stm_opc : state_d = Store_Address_state;
               Jmp_opc : begin
-                if(used_instruction[3])  state_d = Jump_Address_state;
+                if(used_instruction[3] && flags_q[0])  state_d = Jump_Address_state;
                 else          state_d = Fetch_state;
               end
               default : state_d = Fetch_state;            
