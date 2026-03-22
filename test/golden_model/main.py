@@ -1,3 +1,7 @@
+"""
+    This is neither tested nor up to date.
+"""
+
 import numpy as np
 np.seterr(over='ignore')
 

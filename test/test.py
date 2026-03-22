@@ -7,6 +7,8 @@ from cocotb.triggers import ClockCycles
 from cocotb.triggers import ReadWrite
 
 
+# Tests all instructions in isolation
+
 def split_byte(x, p):
     x &= 0xFF
     p = (p & 1) << 3
