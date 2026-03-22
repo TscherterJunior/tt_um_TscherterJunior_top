@@ -266,7 +266,6 @@ async def add_imediate_test(dut):
 
     dut._log.info(f"End of Brutforce of instruction: Add Imediate")
 
-
 async def setflags(dut, flags):
 
     #combs = [(0, 0), (1, 127), (1, 255), (128, 128)]
@@ -424,5 +423,270 @@ async def compare(dut):
 
                     assert bool(int(dut.uo_out.value) & 0b0000_0100) == unsigned_expected
                     assert bool(int(dut.uo_out.value) & 0b0000_1000) == signed_expected
+    finally:
+        await step()
+
+@cocotb.test()
+async def mem_load_store(dut):
+    dut._log.info(f"Testing Memory Store and Load Ops")
+
+    # Set the clock period to 10 us (100 KHz)
+    clock = Clock(dut.clk, 10, unit="us")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset CPU")
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+
+    dut._log.info("Start of test")
+    # We will load the acc value from virtmem
+
+    async def step(num = 1,d = dut):
+        await ClockCycles(d.clk, num)
+        await ReadWrite()
+        assert dut.uio_oe.value == 0b1111_1111
+
+    async def full_imediate(im, d = dut):
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = 0b0111_0000                         # zero acc0
+        await step()
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = 0b0111_1001                         # zero acc1
+        await step()
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = 0b0000_1100                         # acc1 = 4
+        await step()
+
+        uper,lower = split_byte(im,0)                       # the imediates we use
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = uper                                # acc0 = upper
+        await step()
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = 0b1110_0001                         # acc0 << acc1
+        await step()
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = lower                               # acc0 += lower
+        await step()
+
+        assert int(d.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+        d.ui_in.value = 0b0100_0000                          # clear flags for convenience sake
+        await step()
+
+
+    await ReadWrite()
+
+    try: 
+        for i in range(2,8):
+            for j in range(256):
+
+                print("Using register: ", i," Working on iteration: ", j, end="\r")
+
+                for k in range(256):
+                    # construct address in acc 0 using addi/shift
+                    # move address to address reg
+                    # load form memory into acc01 using address
+                    # write to memory from acc01 using address
+
+                    await full_imediate(j)
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1001_0000 | i       # move to reg
+                    await step()
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1010_0000 | i        # load to acc0 using reg as address
+                    await step()                    
+
+                    assert dut.uo_out.value == 0b0010_0000  # load state
+                    assert dut.uio_out.value == j           # check address
+                    dut.ui_in.value = k                     # value
+                    await step()
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1011_0000 | i        # store from acc0 using reg as address
+                    await step()           
+
+                    assert dut.uo_out.value == 0b0100_0001  # store address
+                    assert dut.uio_out.value == j           # correct address
+                    await step()                                        
+
+                    assert dut.uo_out.value == 0b0110_0001  # store data
+                    assert dut.uio_out.value == k           # correct data
+                    await step()                  
+
+                    # also do it for acc 0
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1010_1000 | i        # load to acc1 using reg as address
+                    await step()                    
+
+                    assert dut.uo_out.value == 0b0010_0000  # load state
+                    assert dut.uio_out.value == j           # check address
+                    dut.ui_in.value = k                     # value
+                    await step()
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1011_1000 | i        # store from acc1 using reg as address
+                    await step()           
+
+                    assert dut.uo_out.value == 0b0100_0001  # store address
+                    assert dut.uio_out.value == j           # correct address
+                    await step()                                        
+
+                    assert dut.uo_out.value == 0b0110_0001  # store data
+                    assert dut.uio_out.value == k           # correct data
+                    await step()       
+
+
+        for i in range(0,1):
+            for j in range(256):
+
+                print("Using register: ", i," Working on iteration: ", j, end="\r")
+
+                # construct address in acc 0 using addi/shift
+                # move address to address reg
+                # load form memory into acc01 using address
+                # write to memory from acc01 using address
+
+                await full_imediate(j)
+
+                # assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                # dut.ui_in.value = 0b1001_0000 | i       # move to reg
+                # await step()
+
+                assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                dut.ui_in.value = 0b1010_0000 | i        # load to acc0 using reg as address
+                await step()                    
+
+                assert dut.uo_out.value == 0b0010_0000  # load state
+                assert dut.uio_out.value == j           # check address
+                dut.ui_in.value = j                     # value
+                await step()
+
+                assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                dut.ui_in.value = 0b1011_0000 | i        # store from acc0 using reg as address
+                await step()           
+
+                assert dut.uo_out.value == 0b0100_0001  # store address
+                assert dut.uio_out.value == j           # correct address
+                await step()                                        
+
+                assert dut.uo_out.value == 0b0110_0001  # store data
+                assert dut.uio_out.value == j           # correct data
+                await step()                  
+
+                # also do it for acc 0
+                await full_imediate(j)
+
+                assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                dut.ui_in.value = 0b1001_0000 | i       # move to reg
+                await step()
+
+
+                assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                dut.ui_in.value = 0b1010_1000 | i        # load to acc1 using reg as address
+                await step()                    
+
+                assert dut.uo_out.value == 0b0010_0000  # load state
+                assert dut.uio_out.value == j           # check address
+                dut.ui_in.value = j                     # value
+                await step()
+
+                assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                dut.ui_in.value = 0b1011_1000 | i        # store from acc1 using reg as address
+                await step()           
+
+                assert dut.uo_out.value == 0b0100_0001  # store address
+                assert dut.uio_out.value == j           # correct address
+                await step()                                        
+
+                assert dut.uo_out.value == 0b0110_0001  # store data
+                assert dut.uio_out.value == j           # correct data
+                await step()
+    
+    finally:
+        await step()
+
+@cocotb.test()
+async def reg_load_strore(dut):
+    dut._log.info(f"Testing Register Store and Load Ops")
+
+    # Set the clock period to 10 us (100 KHz)
+    clock = Clock(dut.clk, 10, unit="us")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset CPU")
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+
+    dut._log.info("Start of test")
+    # We will load the acc value from virtmem
+
+    async def step(num = 1,d = dut):
+        await ClockCycles(d.clk, num)
+        await ReadWrite()
+        assert dut.uio_oe.value == 0b1111_1111
+
+    try:
+        for i in range(2):
+            for j in range(256):
+
+                dut.ui_in.value = 0b1010_0010 | (i << 3)
+                await step()
+                dut.ui_in.value = j
+                await step()
+
+                for k in range(8):
+                    if (k == i): continue
+
+                    dut.ui_in.value = 0b1001_0000 | (i << 3) | k
+                    await step()
+
+                    dut.ui_in.value = 0b0111_0000 | (i << 3)                         # zero acc0
+                    await step()
+
+                    assert int(dut.uo_out.value) & 0b1111_0011 == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b0100_0000                          # clear flags for convenience sake
+                    await step()                    
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1011_0000 | (i << 3)        # store from acc1 using reg as address
+                    await step()           
+
+                    assert dut.uo_out.value == 0b0100_0001  # store address
+                    await step()                                        
+
+                    assert dut.uo_out.value == 0b0110_0001  # store data
+                    assert dut.uio_out.value == 0           # correct data
+                    await step()
+
+                    dut.ui_in.value = 0b1000_0000 | (i << 3) | k
+                    await step()
+
+                    assert dut.uo_out.value == 0b0000_0010  # instruction fetch
+                    dut.ui_in.value = 0b1011_0000 | (i << 3)        # store from acc1 using reg as address
+                    await step()           
+
+                    assert dut.uo_out.value == 0b0100_0001  # store address
+                    await step()                                        
+
+                    assert dut.uo_out.value == 0b0110_0001  # store data
+                    assert dut.uio_out.value == j           # correct data
+                    await step()
+
     finally:
         await step()
