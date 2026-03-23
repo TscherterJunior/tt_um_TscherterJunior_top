@@ -7,13 +7,59 @@ from cocotb.triggers import ClockCycles
 from cocotb.triggers import ReadWrite
 
 
-# Tests all instructions in isolation
+import random
+import math
+
+def generate_gcd_test_cases(num_cases=256, min_val=1, max_val=255):
+    test_cases = set()
+
+    # 1 and small numbers
+    for i in range(1, 6):
+        for j in range(1, 6):
+            test_cases.add((i, j))
+
+    # Powers of 2
+    powers_of_2 = [2**i for i in range(1, 9) if 2**i <= max_val]
+    for a in powers_of_2:
+        for b in powers_of_2:
+            test_cases.add((a, b))
+
+    # Prime numbers
+    def primes_upto(n):
+        sieve = [True] * (n+1)
+        sieve[0:2] = [False, False]
+        for i in range(2, int(n**0.5)+1):
+            if sieve[i]:
+                sieve[i*i:n+1:i] = [False]*len(range(i*i, n+1, i))
+        return [p for p, is_prime in enumerate(sieve) if is_prime]
+
+    primes = [p for p in primes_upto(max_val) if p >= 2]
+    for _ in range(10):
+        a, b = random.sample(primes, 2)
+        test_cases.add((a, b))
+
+    while len(test_cases) < num_cases:
+        # Numbers with common factors
+        if random.choice([True, False]):
+            factor = random.randint(2, 12)
+            a = factor * random.randint(1, 20)
+            b = factor * random.randint(1, 20)
+            a, b = min(a, max_val), min(b, max_val)
+            test_cases.add((a, b))
+
+        # Random coprime numbers
+        else:
+            a = random.randint(min_val, max_val)
+            b = random.randint(min_val, max_val)
+            if math.gcd(a, b) == 1:
+                test_cases.add((a, b))
+
+    return sorted(test_cases)
 
 def split_byte(x, p):
     x &= 0xFF
     p = (p & 1) << 3
     return ((x >> 7) << 4) | p | ((x >> 4) & 7), ((x >> 3 & 1) << 4) | p | (x & 7)
-
 
 def signed_overflow_add(a, b):
     r = (a + b) & 0xFF
@@ -22,6 +68,12 @@ def signed_overflow_add(a, b):
 def signed_overflow_sub(a, b):
     r = (a - b) & 0xFF
     return ((a ^ b) & (a ^ r) & 0x80) != 0
+
+# -----------------------------------------------------------------------------------
+# Tests all instructions in isolation
+# -----------------------------------------------------------------------------------
+
+
 
 # Opcode , alu operation, flag 1, flag 0
 alu_ops = [
@@ -35,13 +87,6 @@ alu_ops = [
     [0b1110_0001, lambda x,y : (x << y) & 0b1111_1111,      lambda x,y : (x << y) & 0b1000_0000 != 0,       lambda x,y : not (x << y) & 0b1111_1111 , "SLL"],
     [0b1111_0001, lambda x,y : (x >> y) & 0b1111_1111,      lambda x,y : (x >> y) & 0b1000_0000 != 0,       lambda x,y : not (x >> y) & 0b1111_1111 , "SRL"],
 ]
-
-#well = [False, False, False, False]
-
-@cocotb.test()
-async def ALU_test(dut):
-    for x in alu_ops:
-        await bruteforce_alu_op(dut,x)
 
 async def bruteforce_alu_op(dut, op):
     dut._log.info(f"Running Brutforce of instruction: {op[4]}")
@@ -103,7 +148,7 @@ async def bruteforce_alu_op(dut, op):
 
     for i in range(256):
 
-        print("Working on iteration: ", i, end="\r")
+        #print("Working on iteration: ", i, end="\r")
         
         for j in range(256):
 
@@ -144,6 +189,43 @@ async def bruteforce_alu_op(dut, op):
     await step()
 
     dut._log.info(f"End of Brutforce of instruction: {op[4]}")
+
+async def setflags(dut, flags):
+
+    #combs = [(0, 0), (1, 127), (1, 255), (128, 128)]
+    combs = [(0, 0), (1, 255), (1, 127), (128, 128)]
+
+    idx = flags[0] | (flags[1] << 1)
+
+    async def step(num = 1,d = dut):
+        await ClockCycles(d.clk, num)
+        await ReadWrite()
+        assert dut.uio_oe.value == 0b1111_1111
+
+    dut.ui_in.value = 0b1010_0010
+    await step()
+    dut.ui_in.value = combs[idx][0]
+    await step()
+
+
+    dut.ui_in.value = 0b1010_1010
+    await step()
+    dut.ui_in.value = combs[idx][1]
+    await step()
+
+    dut.ui_in.value = 0b0010_0001
+    await step()
+
+    #assert bool(int(dut.uo_out.value) & 0b0000_0100) == flags[0]
+    #assert bool(int(dut.uo_out.value) & 0b0000_1000) == flags[1]
+
+    assert bool(int(dut.uo_out.value) & 0b0000_0100) == flags[1]
+    assert bool(int(dut.uo_out.value) & 0b0000_1000) == flags[0]
+
+@cocotb.test()
+async def ALU_test(dut):
+    for x in alu_ops:
+        await bruteforce_alu_op(dut,x)
 
 @cocotb.test()
 async def add_imediate_test(dut):
@@ -206,7 +288,7 @@ async def add_imediate_test(dut):
 
     for i in range(256):
 
-        print("Working on iteration: ", i, end="\r")
+        #print("Working on iteration: ", i, end="\r")
         
         for j in range(16):
 
@@ -267,38 +349,6 @@ async def add_imediate_test(dut):
     #print(well)
 
     dut._log.info(f"End of Brutforce of instruction: Add Imediate")
-
-async def setflags(dut, flags):
-
-    #combs = [(0, 0), (1, 127), (1, 255), (128, 128)]
-    combs = [(0, 0), (1, 255), (1, 127), (128, 128)]
-
-    idx = flags[0] | (flags[1] << 1)
-
-    async def step(num = 1,d = dut):
-        await ClockCycles(d.clk, num)
-        await ReadWrite()
-        assert dut.uio_oe.value == 0b1111_1111
-
-    dut.ui_in.value = 0b1010_0010
-    await step()
-    dut.ui_in.value = combs[idx][0]
-    await step()
-
-
-    dut.ui_in.value = 0b1010_1010
-    await step()
-    dut.ui_in.value = combs[idx][1]
-    await step()
-
-    dut.ui_in.value = 0b0010_0001
-    await step()
-
-    #assert bool(int(dut.uo_out.value) & 0b0000_0100) == flags[0]
-    #assert bool(int(dut.uo_out.value) & 0b0000_1000) == flags[1]
-
-    assert bool(int(dut.uo_out.value) & 0b0000_0100) == flags[1]
-    assert bool(int(dut.uo_out.value) & 0b0000_1000) == flags[0]
 
 @cocotb.test()
 async def decide(dut):
@@ -386,7 +436,7 @@ async def compare(dut):
             for j in range(255):
                 for k in range(8):
 
-                    print(i, j, k)
+                    #print(i, j, k)
 
                     dut.ui_in.value = 0b1010_0010
                     await step()
@@ -491,7 +541,7 @@ async def mem_load_store(dut):
         for i in range(2,8):
             for j in range(256):
 
-                print("Using register: ", i," Working on iteration: ", j, end="\r")
+                #print("Using register: ", i," Working on iteration: ", j, end="\r")
 
                 for k in range(256):
                     # construct address in acc 0 using addi/shift
@@ -552,7 +602,7 @@ async def mem_load_store(dut):
         for i in range(0,1):
             for j in range(256):
 
-                print("Using register: ", i," Working on iteration: ", j, end="\r")
+                #print("Using register: ", i," Working on iteration: ", j, end="\r")
 
                 # construct address in acc 0 using addi/shift
                 # move address to address reg
@@ -759,7 +809,7 @@ async def jump_unpaged(dut):
         for i in range(7):
             for j in range(256):
 
-                print("Using register: ", i," Working on iteration: ", j, end="\r")
+                #print("Using register: ", i," Working on iteration: ", j, end="\r")
 
                 for k in range(256):
                     # set flags to 11
@@ -944,9 +994,208 @@ async def jump_paged(dut):
             await step()
             expected_ip = (expected_ip + 1) % 256              
                
-            
-
-
-
     finally:
         await step()
+
+# ------------------------------------------------------------------------------------
+# Run programs
+# ------------------------------------------------------------------------------------
+
+async def run_prog(dut, inst_mem, data_mem, mmio_stream = [], prog_name = "Stuff", runtime_bound = 100_000, disasembly = [[]]):
+    dut._log.info(f"Running program {prog_name}")
+
+    # Set the clock period to 10 us (100 KHz)
+    clock = Clock(dut.clk, 10, unit="us")
+    cocotb.start_soon(clock.start())
+
+    # Reset
+    dut._log.info("Reset CPU")
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+
+    dut._log.info("Start of test")
+    # We will load the acc value from virtmem
+
+    async def step(num = 1,d = dut):
+        await ClockCycles(d.clk, num)
+        await ReadWrite()
+        assert dut.uio_oe.value == 0b1111_1111
+
+    inst_page = 0
+    data_page = 0
+
+    mmio_idx  = 0
+    cycle = 0
+
+    for i in range(runtime_bound):
+        cpu_status = int(dut.uo_out.value)
+
+        cpu_state = (cpu_status >> 5) & 0b0111
+        cpu_flags = [bool(cpu_status & 0b0100), bool(cpu_status & 0b1000)]
+
+        en_instr = bool(cpu_status & 0b0010)
+        en_write = bool(cpu_status & 0b0001)
+
+        address = dut.uio_out.value
+
+        if en_instr:
+            if not en_write:
+                instr_val = inst_mem[inst_page][address]
+                # Print both machine code and disassembly
+                try:
+                    disasm_str = disasembly[inst_page][address]
+                except IndexError:
+                    disasm_str = "<unknown>"
+                #dut._log.info(f"[Cycle {cycle}] FETCH: Inst Page={inst_page}, Addr={address}, Flags={cpu_flags}, "
+                #            f"Instr=0b{(instr_val >> 4):04b}_{instr_val & 0xF:04b} ({disasm_str})")
+                #dut.ui_in.value = instr_val
+                await step()
+                cycle += 1
+            else:
+                assert address == 0xFF
+                await step()
+                data = dut.uio_out.value
+                # dut._log.info(f"[Cycle {cycle-1}] INST PAGE SWITCH: old={inst_page} -> new={data}")
+                inst_page = data
+                await step()
+        else:
+            if not en_write:
+                if address == 254:
+                    # dut._log.info(f"[Cycle {cycle-1}] MMIO READ: returning {mmio_stream[mmio_idx]} at MMIO idx={mmio_idx}")
+                    dut.ui_in.value = mmio_stream[mmio_idx]
+                    mmio_idx += 1
+                else:
+                    # dut._log.info(f"[Cycle {cycle-1}] DATA READ: Page={data_page}, Addr={address}, Value={data_mem[data_page][address]}")
+                    dut.ui_in.value = data_mem[data_page][address]
+                await step()
+            else:
+                await step()
+                data = dut.uio_out.value
+                if address == 0xFF:
+                    # dut._log.info(f"[Cycle {cycle-1}] DATA PAGE SWITCH: old={data_page} -> new={data}")
+                    data_page = data
+                elif address == 0xFE:
+                    # dut._log.info(f"[Cycle {cycle-1}] HALT / RETURN DATA: {data}")
+                    return data
+                else:
+                    # dut._log.info(f"[Cycle {cycle-1}] DATA WRITE: Page={data_page}, Addr={address}, Value={data}")
+                    data_mem[data_page][address] = data
+                await step()
+
+    assert False, "Runtime Bound Exceeded"
+
+    
+
+
+
+
+
+
+
+@cocotb.test()
+async def Euclids_Algo(dut):
+
+    asm = [[
+    # ===== prelude: load addresses into R3–R7 =====
+    "XOR A0, R0",
+    "LDM A1, R0",
+    "STR A1, R3",
+
+    "ADI A0, 1",
+    "LDM A1, R0",
+    "STR A1, R4",
+
+    "ADI A0, 1",
+    "LDM A1, R0",
+    "STR A1, R5",
+
+    "ADI A0, 1",
+    "LDM A1, R0",
+    "STR A1, R6",
+
+    "ADI A0, 1",
+    "LDM A1, R0",
+    "STR A1, R7",
+
+    # ===== start ===== 15
+    "LDM A0, R3",
+    "LDM A1, R3",
+
+    # ===== loop ===== 17
+    "CMP 0b1001",
+    "JMP 0, R5",
+
+    "CMP 0b1010",
+    "JMP 0, R6",
+
+    "XOR A0, R1",
+    "XOR A1, R0",
+    "XOR A0, R1",
+
+    # ===== noswap ===== 24
+    "SUB A0, R1",
+    "DCD 0b1111",
+
+    "JMP 0, R7",
+
+    # ===== out ===== 27
+    "STM A0, R3"
+    ]]
+    
+    inst_mem = [[
+    0b0111_0000,
+    0b1010_1000,
+    0b1001_1011,
+    0b0000_0001,
+    0b1010_1000,
+    0b1001_1100,
+    0b0000_0001,
+    0b1010_1000,
+    0b1001_1101,
+    0b0000_0001,
+    0b1010_1000,
+    0b1001_1110,
+    0b0000_0001,
+    0b1010_1000,
+    0b1001_1111,
+    0b1010_0011,
+    0b1010_1011,
+    0b0101_1001,
+    0b0110_0101,
+    0b0101_1010,
+    0b0110_0110,
+    0b0111_0001,
+    0b0111_1000,
+    0b0111_0001,
+    0b0011_0001,
+    0b0100_1111,
+    0b0110_0111,
+    0b1011_0011,
+    ]] 
+
+    #            R3   R4  R5  R6, R7
+    data_mem = [[254, 42, 27, 24, 17 ]]
+
+    out = await run_prog(dut, inst_mem, data_mem, mmio_stream= [7*3*5, 7*9*2], prog_name="Euclids Algo", disasembly=asm)
+    assert out == 7*3
+
+    out = await run_prog(dut, inst_mem, data_mem, mmio_stream= [7*9*2,7*3*5], prog_name="Euclids Algo", disasembly=asm)
+    assert out == 7*3
+    
+    out = await run_prog(dut, inst_mem, data_mem, mmio_stream= [128,4], prog_name="Euclids Algo", disasembly=asm)
+    assert out == 4
+    
+    def gcd(a, b):
+        while b != 0:
+            a, b = b, a % b
+        return a
+
+    test_cases = generate_gcd_test_cases()
+
+    for t in test_cases:
+        out = await run_prog(dut, inst_mem, data_mem, mmio_stream= t, prog_name="Euclids Algo", disasembly=asm, runtime_bound=256*30)
+        assert out == gcd(t[0], t[1])
