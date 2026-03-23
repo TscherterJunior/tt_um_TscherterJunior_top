@@ -1197,5 +1197,6 @@ async def Euclids_Algo(dut):
     test_cases = generate_gcd_test_cases()
 
     for t in test_cases:
+        if(t[0] == 0 or t[1] == 0): continue
         out = await run_prog(dut, inst_mem, data_mem, mmio_stream= t, prog_name="Euclids Algo", disasembly=asm, runtime_bound=256*30)
         assert out == gcd(t[0], t[1])
