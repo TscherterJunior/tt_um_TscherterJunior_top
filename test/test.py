@@ -222,12 +222,12 @@ async def setflags(dut, flags):
     assert bool(int(dut.uo_out.value) & 0b0000_0100) == flags[1]
     assert bool(int(dut.uo_out.value) & 0b0000_1000) == flags[0]
 
-#@cocotb.test()
+@cocotb.test()
 async def ALU_test(dut):
     for x in alu_ops:
         await bruteforce_alu_op(dut,x)
 
-#@cocotb.test()
+@cocotb.test()
 async def add_imediate_test(dut):
     dut._log.info(f"Running Brutforce of instruction: ADD Imediate")
 
@@ -350,7 +350,7 @@ async def add_imediate_test(dut):
 
     dut._log.info(f"End of Brutforce of instruction: Add Imediate")
 
-#@cocotb.test()
+@cocotb.test()
 async def decide(dut):
     dut._log.info(f"Testing Decide Op")
 
@@ -401,7 +401,7 @@ async def decide(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def compare(dut):
     dut._log.info(f"Testing Compare Op")
 
@@ -478,7 +478,7 @@ async def compare(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def mem_load_store(dut):
     dut._log.info(f"Testing Memory Store and Load Ops")
 
@@ -668,7 +668,7 @@ async def mem_load_store(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def reg_load_strore(dut):
     dut._log.info(f"Testing Register Store and Load Ops")
 
@@ -743,7 +743,7 @@ async def reg_load_strore(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def ip_roundtiro(dut):
     dut._log.info(f"Testing Instruction Pointer Wraparound")
 
@@ -778,7 +778,7 @@ async def ip_roundtiro(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def jump_unpaged(dut):
     dut._log.info(f"Testing Unpaged Jumps")
 
@@ -900,7 +900,7 @@ async def jump_unpaged(dut):
     finally:
         await step()
 
-#@cocotb.test()
+@cocotb.test()
 async def jump_paged(dut):
     dut._log.info(f"Testing Unpaged Jumps")
 
